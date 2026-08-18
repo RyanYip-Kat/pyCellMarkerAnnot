@@ -114,6 +114,7 @@ enrichment p-value (P(X ≥ k) for drawing the query genes from the in-scope mar
 universe) weighted by the support evidence. `data_source` selects the marker
 source(s): `all`, `experiment`, `method`, `single_cell`, `review`, `company` (or
 a list).
+![plot_gene_scores](./gene_scores_heatmap.png)
 
 > **Prediction quality**: the methods are verified against hand-computed
 > references. Against the *aggregated* CellMarker scope, predictions are
