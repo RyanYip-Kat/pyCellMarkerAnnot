@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
+.venv/
+
+# uv
+uv.lock
+
+# Data (large files; keep sources out of version control by default)
+# database/ and testdata/ are treated as local data, not committed.

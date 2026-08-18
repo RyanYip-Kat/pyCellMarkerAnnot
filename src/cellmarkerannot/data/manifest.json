@@ -1,0 +1,48 @@
+{
+  "schema_version": "3.0.1",
+  "generated": "2026-08-18T12:23:09+0800",
+  "pyarrow": "25.0.1",
+  "pandas": "3.0.5",
+  "datasets": {
+    "all_cell_marker": {
+      "dataset": "all_cell_marker",
+      "rows": 2537570,
+      "path": "/home/ye/Work/Python/CellMarker3.0/src/cellmarkerannot/data/all_cell_marker.parquet",
+      "bytes": 35556562,
+      "sha256": "983b6c8e80a9c396fe0a9a6779edffe36d676d42c70565a1641acb1f39b109b9",
+      "read_seconds": 17.86
+    },
+    "human_cell_marker": {
+      "dataset": "human_cell_marker",
+      "rows": 1779944,
+      "path": "/home/ye/Work/Python/CellMarker3.0/src/cellmarkerannot/data/human_cell_marker.parquet",
+      "bytes": 18801479,
+      "sha256": "183cd975f01ccd8f8a93de202c27cedd8a9be23f3ff64fbfc2590a7c22781d49",
+      "read_seconds": 12.22
+    },
+    "mouse_cell_marker": {
+      "dataset": "mouse_cell_marker",
+      "rows": 757626,
+      "path": "/home/ye/Work/Python/CellMarker3.0/src/cellmarkerannot/data/mouse_cell_marker.parquet",
+      "bytes": 9474735,
+      "sha256": "b48e4b5ab44e7979ddb00cbe3cf58f1b0373a41344c309400bb3d0548d781538",
+      "read_seconds": 5.18
+    },
+    "single_cell_marker": {
+      "dataset": "single_cell_marker",
+      "rows": 418933,
+      "path": "/home/ye/Work/Python/CellMarker3.0/src/cellmarkerannot/data/single_cell_marker.parquet",
+      "bytes": 5154697,
+      "sha256": "42f71a5a441337d6f8d306b55c5a4ebb7e14b65739f247ab06d7fc6326bba96f",
+      "read_seconds": 2.79
+    },
+    "method_cell_marker": {
+      "dataset": "method_cell_marker",
+      "rows": 2318927,
+      "path": "/home/ye/Work/Python/CellMarker3.0/src/cellmarkerannot/data/method_cell_marker.parquet",
+      "bytes": 32075258,
+      "sha256": "8dac2d9d4c35adc0a8b7f9354ee593a277df71c90e8be957b23cca8871c90c54",
+      "read_seconds": 15.61
+    }
+  }
+}

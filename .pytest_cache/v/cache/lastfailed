@@ -1,0 +1,3 @@
+{
+  "tests/test_anndata.py::test_multiindex_obs_preserved": true
+}

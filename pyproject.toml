@@ -1,0 +1,57 @@
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[project]
+name = "cellmarkerannot"
+description = "Cell-type annotation toolkit built on the CellMarker 3.0 marker database"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+dynamic = ["version"]
+authors = [{ name = "CellMarker3.0 authors" }]
+keywords = ["single-cell", "cell-type", "annotation", "markers", "bioinformatics"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "Operating System :: OS Independent",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: MIT License",
+]
+dependencies = [
+  "numpy>=1.26",
+  "pandas>=2.2",
+  "scipy>=1.11",
+  "anndata>=0.10",
+  "pyarrow>=15",  # bundled Parquet store + fast CSV reads
+  "numba>=0.60",  # JIT kernel for the ssgsea scoring method (lazy-imported)
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "matplotlib>=3.5"]
+plot = ["matplotlib>=3.5"]  # heatmap plotting (plot_gene_scores)
+
+[project.scripts]
+cellmarkerannot = "cellmarkerannot.cli:main"
+
+[tool.hatch.version]
+path = "src/cellmarkerannot/__version__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/cellmarkerannot"]
+
+[tool.hatch.build.targets.sdist]
+exclude = [
+  "database/",
+  "testdata/",
+  "tests/",
+  ".venv/",
+  "uv.lock",
+  "*.lock",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q -m 'not slow'"  # real-data smoke tests are opt-in via -m slow
+markers = [
+  "slow: opt-in; uses testdata/pbmc5k_querydata.h5ad",
+]
