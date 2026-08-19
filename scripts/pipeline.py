@@ -26,8 +26,11 @@ import matplotlib
 
 matplotlib.use("Agg")  # headless; must precede any pyplot import
 
+import matplotlib.pyplot as plt
+
 import anndata as ad
 import pandas as pd
+import scanpy as sc
 
 from cellmarkerannot import SCORE_METHODS, CellMarkerDB, annotate_cells, score_gene_list
 from cellmarkerannot._scoring import build_marker_matrices
@@ -116,6 +119,9 @@ def run_pipeline(
     data_source: str = "all",
     top_n: int = 8,
     title: str | None = None,
+    max_cell_types: int | None = None,
+    min_cells: int = 100,
+    coverage: float = 0.9,
 ) -> dict:
     """Run the full annotation pipeline and return a results summary dict.
 
@@ -146,7 +152,27 @@ def run_pipeline(
     annotate_cells(
         adata, db, method=method, species=species, tissue=tissue,
         layer=layer, inplace=True,
+        max_cell_types=max_cell_types, min_cells=min_cells, coverage=coverage,
     )
+
+    outputs: dict[str, str | None] = {
+        "obs_csv": None, "heatmap_png": None, "annotated_h5ad": None, "umap_png": None,
+    }
+    gene_info: dict[str, int] | None = None
+
+    if "X_umap" in adata.obsm:
+        adata.obs["celltype_predicted"] = adata.obs["celltype_predicted"].astype("category")
+        ax = sc.pl.umap(
+            adata,
+            color="celltype_predicted",
+            legend_loc="right margin",
+            show=False,
+        )
+        umap_path = out / "umap_celltype_predicted.png"
+        fig = getattr(ax, "figure", None) or plt.gcf()
+        fig.savefig(umap_path, bbox_inches="tight", dpi=150)
+        plt.close(fig)
+        outputs["umap_png"] = str(umap_path)
 
     pred = adata.obs["celltype_predicted"].dropna()
     n_cells = adata.n_obs
@@ -155,9 +181,6 @@ def run_pipeline(
     max_confidence = float(adata.obs["confidence"].max())
     prediction_counts = pred.value_counts().head(top_n).astype(int).to_dict()
     broad = _broad_agreement(adata.obs)
-
-    outputs: dict[str, str | None] = {"obs_csv": None, "heatmap_png": None, "annotated_h5ad": None}
-    gene_info: dict[str, int] | None = None
 
     if save_obs:
         obs_path = out / "annotated_obs.csv"
@@ -179,7 +202,6 @@ def run_pipeline(
                 title=title or f"{species} / {tissue} marker scores",
                 save_path=heatmap_path,
             )
-            import matplotlib.pyplot as plt
 
             plt.close(fig)
             outputs["heatmap_png"] = str(heatmap_path)
@@ -250,7 +272,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--dataset", default="all_cell_marker")
     p.add_argument("--species", default="Human")
     p.add_argument("--tissue", default="Blood")
-    p.add_argument("--method", choices=SCORE_METHODS, default="weighted")
+    p.add_argument("--method", choices=SCORE_METHODS, default="overlap")
     p.add_argument("--layer", default=None, help="AnnData layer (default: adata.X)")
     p.add_argument("-o", "--output-dir", default=str(DEFAULT_OUTPUT_DIR))
     p.add_argument(
@@ -266,6 +288,18 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--data-source", default="all", help="data_source for score_gene_list")
     p.add_argument("--title", default=None, help="heatmap title")
+    p.add_argument(
+        "--max-cell-types", type=int, default=None,
+        help="max predicted cell-type labels (default: auto scree-knee)",
+    )
+    p.add_argument(
+        "--min-cells", type=int, default=100,
+        help="drop labels predicted for fewer cells (default: 100)",
+    )
+    p.add_argument(
+        "--coverage", type=float, default=0.9,
+        help="auto-mode coverage floor for label merging (default: 0.9)",
+    )
     return p
 
 
@@ -289,6 +323,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             genes=genes,
             data_source=args.data_source,
             title=args.title,
+            max_cell_types=args.max_cell_types,
+            min_cells=args.min_cells,
+            coverage=args.coverage,
         )
     except Exception as exc:  # FileNotFoundError, ValueError, ...
         print(f"error: {exc}", file=sys.stderr)

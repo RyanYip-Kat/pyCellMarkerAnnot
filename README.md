@@ -9,9 +9,9 @@ hierarchy, queries markers and cell types, and (planned) annotates single-cell
 data by matching query markers against database markers.
 
 > **Status**: `_config`, `io`, `resources`, `db`, `build_db`, the scoring layer
-> (`annotation` / `_scoring`, three methods), and the gene-list enrichment +
-> heatmap (`score_gene_list` / `plot_gene_scores`) are implemented; the `cli`
-> command handlers are still stubs (`NotImplementedError`).
+> (`annotation` / `_scoring`, three methods), the gene-list enrichment + heatmap
+> (`score_gene_list` / `plot_gene_scores`), and the `cli` commands
+> (`query` / `annotate` / `score`) are all implemented.
 
 ## Install
 
@@ -120,8 +120,8 @@ a list).
 > references. Against the *aggregated* CellMarker scope, predictions are
 > biologically plausible but not exact — the DB's granular cell-type names do not
 > map one-to-one onto common ground-truth labels, and marker sets overlap across
-> related cell types. For production, prefer a narrower scope (e.g. a specific
-> `tissue_type`) or a curated cell-type set.
+> related cell types. The scope already matches `tissue_type` precisely (not
+> `tissue_class`); for further gains, prefer a curated cell-type set.
 
 > For a complete scripted end-to-end example, see
 > [Pipeline / end-to-end example](#pipeline--end-to-end-example).
@@ -153,6 +153,8 @@ uv run python scripts/pipeline.py --subset 200  # fast smoke run (first 200 cell
 | `--no-heatmap` / `--no-obs` | off | disable the gene-list heatmap / obs CSV |
 | `--genes A,B,...` | curated PBMC panel | marker list for `score_gene_list` |
 | `--data-source` | `all` | source filter for the gene-list step |
+| `--max-cell-types` | (auto) | max predicted labels; omit = auto knee, `0` = keep all |
+| `--min-cells` | 100 | drop labels predicted for fewer cells |
 
 Example report (abridged):
 
@@ -218,10 +220,15 @@ clear_cache()
 
 ```bash
 uv run cellmarkerannot --version
-uv run cellmarkerannot --help
-uv run python -m cellmarkerannot --help
-# `query` / `annotate` command handlers are stubs until implemented
+uv run cellmarkerannot query --dataset mouse_cell_marker --species Mouse --marker Cd3d
+uv run cellmarkerannot score --species Human --tissue Blood --genes CD3D,CD3E,CD19
+uv run cellmarkerannot annotate --input data.h5ad --species Human --tissue Blood --save-adata
 ```
+
+- `query` — filter the database rows and optionally save to TSV.
+- `score` — gene-list evidence matrix + enrichment Score row, with optional heatmap.
+- `annotate` — per-cell annotation (auto label-merging by default) writing
+  `annotated_obs.csv` (and `.h5ad` with `--save-adata`).
 
 ## Data reference
 
@@ -243,7 +250,7 @@ src/cellmarkerannot/
   _scoring.py       # marker matrices, overlap/weighted/ssgsea cores, numba kernel
   annotation.py     # score_cell_types / score_cells / annotate_cells / score_gene_list
   plotting.py       # plot_gene_scores heatmap (lazy matplotlib)
-  cli.py            # argparse CLI: query / annotate (parser built, handlers stub)
+  cli.py            # argparse CLI: query / annotate / score commands
   data/             # bundled Parquet datasets + manifest.json (shipped in wheel)
 scripts/
   pipeline.py       # end-to-end example pipeline (uv run python scripts/pipeline.py)

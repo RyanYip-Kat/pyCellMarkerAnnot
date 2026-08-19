@@ -91,18 +91,19 @@ def _scope_rows(
     tissue: str,
     marker_sources: Sequence[str] | None = None,
 ) -> pd.DataFrame:
-    """In-scope DB rows for a ``(species, tissue)`` scope.
+    """In-scope DB rows for a ``(species, tissue_type)`` scope.
 
     Rows are restricted to ``species`` (case-insensitive) and to rows whose
-    ``tissue_class`` **or** ``tissue_type`` equals ``tissue`` (case-insensitive).
-    ``marker_sources`` (``None`` = every source, no filter) further restricts
-    ``marker_source``. Raises ``ValueError`` if the resulting scope is empty.
+    ``tissue_type`` equals ``tissue`` (case-insensitive). Matching by
+    ``tissue_type`` only (not ``tissue_class``) keeps the scope precise — a
+    broad tissue class such as ``"Blood"`` otherwise pulls in every
+    blood-related tissue (aorta, artery, cord blood, ...). ``marker_sources``
+    (``None`` = every source, no filter) further restricts ``marker_source``.
+    Raises ``ValueError`` if the resulting scope is empty.
     """
     rows = db.query(species=species)
     tl = tissue.lower()
-    mask = (rows["tissue_class"].str.lower() == tl) | (
-        rows["tissue_type"].str.lower() == tl
-    )
+    mask = rows["tissue_type"].str.lower() == tl
     in_scope = rows.loc[mask]
     if marker_sources is not None:
         in_scope = in_scope.loc[in_scope["marker_source"].isin(set(marker_sources))]

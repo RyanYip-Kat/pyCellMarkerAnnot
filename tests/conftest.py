@@ -83,12 +83,12 @@ _SCORING_ROWS = [
     _row("Human", "Blood", "Blood", "T cell", "HLA-DRA", "Experiment"),
     _row("Human", "Blood", "Blood", "T cell", "NOT_IN_VDATA", "Experiment"),
     _row("Human", "Blood", "Blood", "T cell", "PTPRC", "Method"),  # excluded by default
-    # B cell (Blood/Peripheral blood)
-    _row("Human", "Blood", "Peripheral blood", "B cell", "CD19", "Experiment"),
-    _row("Human", "Blood", "Peripheral blood", "B cell", "MS4A1", "Single-cell sequencing"),
-    _row("Human", "Blood", "Peripheral blood", "B cell", "CD79A", "Single-cell sequencing"),
-    _row("Human", "Blood", "Peripheral blood", "B cell", "HLA-DRA", "Single-cell sequencing"),
-    _row("Human", "Blood", "Peripheral blood", "B cell", "BANK1", "Method"),  # excluded
+    # B cell (Blood/Blood)
+    _row("Human", "Blood", "Blood", "B cell", "CD19", "Experiment"),
+    _row("Human", "Blood", "Blood", "B cell", "MS4A1", "Single-cell sequencing"),
+    _row("Human", "Blood", "Blood", "B cell", "CD79A", "Single-cell sequencing"),
+    _row("Human", "Blood", "Blood", "B cell", "HLA-DRA", "Single-cell sequencing"),
+    _row("Human", "Blood", "Blood", "B cell", "BANK1", "Method"),  # excluded
     # NK cell (Blood/Blood)
     _row("Human", "Blood", "Blood", "NK cell", "NKG7", "Experiment"),
     _row("Human", "Blood", "Blood", "NK cell", "GNLY", "Experiment"),
@@ -99,6 +99,9 @@ _SCORING_ROWS = [
     _row("Human", "Blood", "Blood", "Monocyte", "LYZ", "Single-cell sequencing"),
     _row("Human", "Blood", "Blood", "Monocyte", "FCGR3A", "Experiment"),
     _row("Human", "Blood", "Blood", "Monocyte", "S100A8", "Method"),  # excluded
+    # CD8+ T cell: tissue_class=Blood but tissue_type=Cord blood -> tissue_type-only
+    # scoping means tissue="Blood" excludes it, while tissue="cord blood" matches it.
+    _row("Human", "Blood", "Cord blood", "CD8+ T cell", "CD8A", "Experiment"),
     # Cross-species row (tests species restriction)
     _row("Mouse", "Bone marrow", "Bone marrow", "T cell", "Cd3d", "Experiment"),
 ]

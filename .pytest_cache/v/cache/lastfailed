@@ -1,3 +1,5 @@
 {
-  "tests/test_anndata.py::test_multiindex_obs_preserved": true
+  "tests/test_anndata.py::test_multiindex_obs_preserved": true,
+  "tests/test_anndata.py::test_max_cell_types_none_keeps_all": true,
+  "tests/test_anndata.py::test_max_cell_types_default_noop_on_small": true
 }
