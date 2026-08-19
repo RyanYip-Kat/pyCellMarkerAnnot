@@ -17,7 +17,7 @@ from cellmarkerannot._scoring import build_marker_matrices, minmax_rows
 # but deliberately absent from var_names to exercise the skip path).
 MARKERS = [
     "CD3D", "CD3E", "IL7R", "LCK", "CD2", "HLA-DRA",
-    "CD19", "MS4A1", "CD79A", "NKG7", "GNLY", "KLRD1",
+    "CD19", "MS4A1", "CD79A", "CD8A", "NKG7", "GNLY", "KLRD1",
     "CD14", "LYZ", "FCGR3A",
 ]
 DECOYS = [
@@ -177,7 +177,7 @@ def test_weighted_uses_idf_and_evidence(adata, scoring_db):
 def test_annotate_cells_not_inplace(adata, scoring_db):
     res = annotate_cells(
         adata, scoring_db, method="weighted", species="Human", tissue="Blood",
-        inplace=False,
+        inplace=False, max_cell_types=0,
     )
     assert res.loc["cell0", "celltype_predicted"] == "T cell"
     assert res.loc["cell5", "celltype_predicted"] == "B cell"
@@ -192,7 +192,7 @@ def test_annotate_cells_not_inplace(adata, scoring_db):
 def test_annotate_cells_inplace(adata, scoring_db):
     ret = annotate_cells(
         adata, scoring_db, method="weighted", species="Human", tissue="Blood",
-        inplace=True,
+        inplace=True, max_cell_types=0,
     )
     assert ret is None
     assert "celltype_predicted" in adata.obs.columns
@@ -202,13 +202,18 @@ def test_annotate_cells_inplace(adata, scoring_db):
 
 
 def test_scope_restriction(adata, scoring_db):
-    # tissue_type branch + case-insensitive match
-    sc_b = score_cells(adata, scoring_db, method="overlap", species="Human", tissue="peripheral blood")
-    assert list(sc_b.columns) == ["B cell"]
-    # tissue_class branch, case-insensitive
+    # tissue matches tissue_type only, case-insensitively.
     sc1 = score_cells(adata, scoring_db, method="overlap", species="Human", tissue="blood")
     sc2 = score_cells(adata, scoring_db, method="overlap", species="Human", tissue="Blood")
     assert sc1.equals(sc2)
+    assert list(sc1.columns) == sorted(["T cell", "B cell", "NK cell", "Monocyte"])
+    # precision: CD8+ T cell has tissue_class="Blood" but tissue_type="Cord blood";
+    # tissue_type-only scoping excludes it from "Blood" and matches "cord blood".
+    sc_cord = score_cells(adata, scoring_db, method="overlap", species="Human", tissue="cord blood")
+    assert list(sc_cord.columns) == ["CD8+ T cell"]
+    # a tissue_class-only name that is no tissue_type -> empty scope
+    with pytest.raises(ValueError):
+        score_cells(adata, scoring_db, method="overlap", species="Human", tissue="Lymph node")
     # cross-species: Mouse T cell marker (Cd3d) absent from var_names -> empty scope
     with pytest.raises(ValueError):
         score_cells(adata, scoring_db, method="overlap", species="Mouse", tissue="Bone marrow")

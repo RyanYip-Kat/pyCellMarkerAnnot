@@ -18,7 +18,7 @@ from cellmarkerannot import annotate_cells, score_cells
 
 MARKERS = [
     "CD3D", "CD3E", "IL7R", "LCK", "CD2", "HLA-DRA",
-    "CD19", "MS4A1", "CD79A", "NKG7", "GNLY", "KLRD1",
+    "CD19", "MS4A1", "CD79A", "CD8A", "NKG7", "GNLY", "KLRD1",
     "CD14", "LYZ", "FCGR3A",
 ]
 DECOYS = [
@@ -79,7 +79,7 @@ def test_score_cells_output_format(adata, scoring_db):
 def test_annotate_cells_output_format(adata, scoring_db):
     res = annotate_cells(
         adata, scoring_db, method="weighted", species="Human", tissue="Blood",
-        inplace=False,
+        inplace=False, max_cell_types=0,
     )
     assert list(res.index) == list(adata.obs.index)
     assert list(res.columns) == ["celltype_predicted", "confidence"]
@@ -105,10 +105,87 @@ def test_softmax_rows_unit():
     assert np.allclose(p[1], 1 / 3)  # all-equal row -> uniform
 
 
+def test_max_cell_types_collapses_rare(adata, scoring_db):
+    res = annotate_cells(
+        adata, scoring_db, method="weighted", species="Human", tissue="Blood",
+        inplace=False, max_cell_types=2,
+    )
+    labels = set(res["celltype_predicted"].dropna().unique())
+    assert "Other" in labels
+    assert len(labels) <= 3  # top 2 cell types + "Other"
+    # Monocyte is the least frequent (4 cells vs 5 each) -> collapsed to "Other".
+    assert res.loc["cell15", "celltype_predicted"] == "Other"
+
+
+def test_max_cell_types_zero_keeps_all(adata, scoring_db):
+    res = annotate_cells(
+        adata, scoring_db, method="weighted", species="Human", tissue="Blood",
+        inplace=False, max_cell_types=0,
+    )
+    labels = set(res["celltype_predicted"].dropna().unique())
+    assert labels == {"T cell", "B cell", "NK cell", "Monocyte"}
+
+
+def test_max_cell_types_auto_keeps_all_on_small(adata, scoring_db):
+    # auto mode (default): on the tiny synthetic (5,5,5,4) the 90%-coverage
+    # floor binds, so no type is rare enough to merge into "Other".
+    res = annotate_cells(
+        adata, scoring_db, method="weighted", species="Human", tissue="Blood",
+        inplace=False,
+    )
+    labels = set(res["celltype_predicted"].dropna().unique())
+    assert labels == {"T cell", "B cell", "NK cell", "Monocyte"}
+    assert "Other" not in labels
+
+
+def test_knee_and_coverage_index():
+    from cellmarkerannot.annotation import _coverage_index, _knee_index
+
+    # knee: scree elbow of the frequency curve
+    assert _knee_index(np.array([10.0, 6, 4, 1, 1, 1])) == 4  # elbow in the tail
+    assert _knee_index(np.array([10.0, 1, 1, 1, 1, 1])) == 2  # steep drop, then flat
+    assert _knee_index(np.array([10.0, 9, 8, 7, 6])) == 5  # linear: no elbow -> keep all
+    assert _knee_index(np.array([5.0, 5, 5, 5])) == 4  # flat -> keep all
+    assert _knee_index(np.array([3.0])) == 1  # single value
+
+    # coverage: smallest prefix covering the requested share
+    assert _coverage_index(np.array([10.0, 6, 4, 3, 1, 1]), 0.9) == 4
+    assert _coverage_index(np.array([10.0, 1, 1, 1, 1, 1]), 0.9) == 5
+    assert _coverage_index(np.array([5.0, 5, 5, 5]), 0.9) == 4
+
+
+def test_merge_labels_auto_hybrid():
+    from cellmarkerannot.annotation import _merge_labels
+
+    # counts (10,6,4,3,1,1): knee=3, 90%-coverage=4 -> hybrid keeps top 4.
+    pred = pd.Series(
+        ["A"] * 10 + ["B"] * 6 + ["C"] * 4 + ["D"] * 3 + ["E"] + ["F"],
+        dtype="string",
+    )
+    merged = _merge_labels(pred, None, min_cells=0)
+    assert set(merged.dropna().unique()) == {"A", "B", "C", "D", "Other"}
+    assert (merged == "Other").sum() == 2  # the rare E, F tail
+
+
+def test_min_cells_filters_rare(adata, scoring_db):
+    # max_cell_types=4 (no cap pressure), min_cells=5: Monocyte (4 cells) is
+    # filtered by the min_cells floor, while min_cells=0 keeps it.
+    res = annotate_cells(
+        adata, scoring_db, method="weighted", species="Human", tissue="Blood",
+        inplace=False, max_cell_types=4, min_cells=5,
+    )
+    assert res.loc["cell15", "celltype_predicted"] == "Other"
+    res0 = annotate_cells(
+        adata, scoring_db, method="weighted", species="Human", tissue="Blood",
+        inplace=False, max_cell_types=4, min_cells=0,
+    )
+    assert res0.loc["cell15", "celltype_predicted"] == "Monocyte"
+
+
 def test_inplace_true_mutates_obs(adata, scoring_db):
     ret = annotate_cells(
         adata, scoring_db, method="weighted", species="Human", tissue="Blood",
-        inplace=True,
+        inplace=True, max_cell_types=0,
     )
     assert ret is None
     assert "celltype_predicted" in adata.obs.columns
@@ -120,7 +197,7 @@ def test_inplace_false_leaves_obs_untouched(adata, scoring_db):
     before = list(adata.obs.columns)
     annotate_cells(
         adata, scoring_db, method="weighted", species="Human", tissue="Blood",
-        inplace=False,
+        inplace=False, max_cell_types=0,
     )
     assert list(adata.obs.columns) == before
 

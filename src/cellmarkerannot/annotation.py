@@ -1,7 +1,7 @@
 """Public API for per-cell cell-type scoring and annotation.
 
 Three scoring methods (:data:`SCORE_METHODS`) compute, for each cell, a raw score
-against every cell type in a ``(species, tissue)`` scope:
+against every cell type in a ``(species, tissue_type)`` scope:
 
 - **overlap** — number of the cell's expressed marker genes that belong to each
   cell type (a specificity-weighted count).
@@ -10,9 +10,10 @@ against every cell type in a ``(species, tissue)`` scope:
 - **ssgsea** — single-sample gene-set enrichment analysis (Barbie-style random
   walk over expression ranks); computed by a numba ``@njit(parallel=True)`` kernel.
 
-Raw scores are normalized per cell to a 0-1 **confidence** via min-max scaling.
-The scoring machinery lives in :mod:`cellmarkerannot._scoring`; this module is a
-thin orchestration layer over it.
+Raw scores are normalized per cell to a 0-1 **confidence** via softmax. The
+scoring machinery lives in :mod:`cellmarkerannot._scoring`; this module is a
+thin orchestration layer over it, plus the gene-list enrichment matrix
+(:func:`score_gene_list`) and the label-merging helpers.
 """
 
 from __future__ import annotations
@@ -91,8 +92,8 @@ def score_cell_types(
     query_markers:
         Marker gene symbols to score (exact-match against the in-scope DB markers).
     db, species, tissue:
-        Database and the scoring scope. ``tissue`` matches ``tissue_class`` or
-        ``tissue_type``, case-insensitively.
+        Database and the scoring scope. ``tissue`` is matched against the DB's
+        ``tissue_type`` column only (case-insensitively) for a precise scope.
     method:
         One of :data:`SCORE_METHODS`. ``ssgsea`` on a bare marker list is
         tie-dominated (all query markers share one "expression"), so prefer
@@ -177,7 +178,7 @@ def score_cells(
 
     Returns a DataFrame of shape ``(n_cells, n_cell_types)`` indexed by
     ``adata.obs.index`` with the raw scores (not confidence-normalized; see
-    :func:`annotate_cells`).
+    :func:`annotate_cells`). ``tissue`` matches the DB ``tissue_type`` only.
 
     - ``layer`` selects ``adata.layers[layer]`` (default: ``adata.X``). The
       interpretation depends on the expression scale — for raw counts, consider
@@ -214,6 +215,81 @@ def score_cells(
     return pd.DataFrame(raw, index=adata.obs.index, columns=mm.cell_names)
 
 
+def _knee_index(sorted_desc: np.ndarray) -> int:
+    """Scree-elbow index: how many leading values to keep before the bend.
+
+    Computes the point of maximum perpendicular distance from the diagonal on
+    the (rank, normalized-frequency) curve — the classic "elbow" where adding
+    the next cell type yields diminishing returns. A flat curve (no clear
+    elbow) returns ``len(sorted_desc)`` (keep everything); a single value
+    returns 1.
+    """
+    v = np.asarray(sorted_desc, dtype=np.float64)
+    n = len(v)
+    if n <= 1:
+        return 1
+    span = v.max() - v.min()
+    y = (v - v.min()) / (span if span > 0 else 1.0)
+    x = np.arange(n, dtype=np.float64)
+    x1, y1, x2, y2 = 0.0, y[0], float(n - 1), y[-1]
+    dx, dy = x2 - x1, y2 - y1
+    denom = np.hypot(dx, dy)
+    dist = np.abs(dy * x - dx * y + x2 * y1 - y2 * x1) / denom
+    if dist.max() <= 1e-9:  # flat / no clear elbow -> keep everything
+        return n
+    return int(np.argmax(dist)) + 1
+
+
+def _coverage_index(sorted_desc: np.ndarray, coverage: float) -> int:
+    """Smallest number of leading values whose cumulative share reaches ``coverage``."""
+    v = np.asarray(sorted_desc, dtype=np.float64)
+    n = v.size
+    if n == 0:
+        return 0
+    total = v.sum()
+    if total <= 0:
+        return n
+    cum = np.cumsum(v) / total
+    k = int(np.searchsorted(cum, coverage)) + 1
+    return min(max(k, 1), n)
+
+
+def _merge_labels(
+    pred: pd.Series,
+    max_cell_types: int | None,
+    min_cells: int,
+    coverage: float = 0.9,
+) -> pd.Series:
+    """Merge rare predicted labels into ``"Other"``.
+
+    - ``max_cell_types=0``: return ``pred`` unchanged (no merging).
+    - ``max_cell_types`` a positive int: keep the top ``max_cell_types`` labels
+      by predicted frequency (after the ``min_cells`` floor).
+    - ``max_cell_types=None`` (auto): keep ``max`` of the scree elbow
+      (:func:`_knee_index`) and the number needed to cover ``coverage``
+      (:func:`_coverage_index`) of the predicted cells — the coverage floor
+      bounds how many cells end up in ``"Other"``, while the elbow keeps the
+      informative types when the distribution is steep.
+
+    Labels with fewer than ``min_cells`` predicted cells are always collapsed to
+    ``"Other"`` (both modes); if that would drop everything the floor is relaxed
+    so small datasets still receive labels. ``NaN`` predictions are kept.
+    """
+    if max_cell_types == 0:
+        return pred
+    freq = pred.value_counts().sort_values(ascending=False)
+    candidates = freq[freq >= min_cells]
+    if candidates.empty:
+        candidates = freq
+    if max_cell_types is None:
+        vals = candidates.to_numpy()
+        k = max(_knee_index(vals), _coverage_index(vals, coverage))
+    else:
+        k = min(int(max_cell_types), len(candidates))
+    top = set(candidates.index[:k])
+    return pred.where(pred.isna() | pred.isin(top), "Other")
+
+
 def annotate_cells(
     adata: AnnData,
     db: CellMarkerDB,
@@ -228,6 +304,9 @@ def annotate_cells(
     expr_threshold: float = 1.0,
     normalize: bool = True,
     p: float = SSGSEA_POWER,
+    max_cell_types: int | None = None,
+    min_cells: int = 100,
+    coverage: float = 0.9,
 ) -> pd.DataFrame | None:
     """Annotate every cell with its most likely cell type.
 
@@ -238,6 +317,17 @@ def annotate_cells(
     clear winner, lower when the top cell types are close), and 0 for cells
     with no expressed marker genes (raw row all zero, which also get a ``NaN``
     prediction).
+
+    ``max_cell_types`` controls how many distinct cell-type labels the result
+    may carry (keeping visualization tractable when the scope contains hundreds
+    of cell types). ``None`` (default) = **auto mode**: the number is chosen as
+    ``max`` of the scree elbow (:func:`_knee_index`) and the count needed to
+    cover ``coverage`` (:func:`_coverage_index`, default 0.9) of the predicted
+    cells — the coverage floor bounds how many cells fall into ``"Other"``. A
+    positive int sets a fixed cap; ``0`` disables merging entirely (every
+    predicted label is kept). ``min_cells`` (default 100) additionally drops
+    any label predicted for fewer than that many cells to ``"Other"`` (applied
+    in auto and fixed-cap modes; lower it for small datasets).
 
     ``marker_sources``, ``expr_threshold`` and ``normalize`` are forwarded to
     :func:`score_cells`.
@@ -259,6 +349,14 @@ def annotate_cells(
     pred = np.where(row_max > 0, cell_types[pred_idx], np.nan)
     probs = softmax_rows(raw)
     confidence = np.where(row_max > 0, probs[np.arange(raw.shape[0]), pred_idx], 0.0)
+
+    if max_cell_types != 0:
+        pred = _merge_labels(
+            pd.Series(pred, index=adata.obs.index),
+            max_cell_types,
+            min_cells,
+            coverage,
+        ).to_numpy()
 
     annotations = pd.DataFrame(
         {"celltype_predicted": pred, "confidence": confidence},
@@ -345,6 +443,7 @@ def score_gene_list(
         markers of ``c``, ``n_query`` = number of matched genes, ``k_c`` =
         number of matched genes that are markers of ``c``).
 
+    ``tissue`` matches the DB ``tissue_type`` column only (case-insensitive).
     ``data_source`` is one of ``"all"`` (default; every source), ``"experiment"``,
     ``"method"``, ``"single_cell"`` (aliases: ``"singlecell"``,
     ``"single-cell sequencing"``), ``"review"``, ``"company"`` — or a list

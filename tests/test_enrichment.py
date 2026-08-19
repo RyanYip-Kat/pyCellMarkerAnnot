@@ -135,8 +135,9 @@ def _small_matrix() -> pd.DataFrame:
 def test_plot_gene_scores_returns_figure():
     fig = plot_gene_scores(_small_matrix(), title="PBMC markers")
     assert isinstance(fig, Figure)
-    assert len(fig.axes) == 3  # heatmap + score panel + colorbar
-    assert fig.axes[-1].get_ylabel() == "support evidence"
+    # evidence colorbar labeled "support evidence"; score panel is the 2nd axes
+    assert any(ax.get_ylabel() == "support evidence" for ax in fig.axes)
+    assert fig.axes[1].get_yticklabels()[0].get_text() == "Score (Confidence)"
     plt.close(fig)
 
 
@@ -155,16 +156,16 @@ def test_plot_gene_scores_truncates_to_top_n_sorted():
     data = np.random.RandomState(0).randint(0, 4, (3, 25)).astype(float)
     m = pd.DataFrame(np.vstack([data, scores]), index=["g1", "g2", "g3", "Score"], columns=cols)
     fig = plot_gene_scores(m)
-    ax = fig.axes[1]
-    heights = [p.get_height() for p in ax.patches]
-    assert len(ax.patches) == 20
-    assert all(a >= b for a, b in zip(heights, heights[1:]))  # left-to-right descending
-    assert ax.get_xticklabels()[0].get_text() == "ct00"  # highest-Score cell type first
-    assert len({tuple(p.get_facecolor()) for p in ax.patches}) > 1  # colored by Score
+    ax = fig.axes[1]  # Score heatmap row
+    labels = [t.get_text() for t in ax.get_xticklabels()]
+    assert len(labels) == 20
+    assert labels[0] == "ct00"  # highest-Score cell type first
+    score_vals = np.asarray(ax.get_images()[0].get_array()).ravel()
+    assert all(a >= b for a, b in zip(score_vals, score_vals[1:]))  # left-to-right descending
     plt.close(fig)
 
 
 def test_plot_gene_scores_keeps_all_when_few_columns():
     fig = plot_gene_scores(_small_matrix())  # 3 columns <= top_n
-    assert len(fig.axes[1].patches) == 3
+    assert len(fig.axes[1].get_xticklabels()) == 3
     plt.close(fig)
